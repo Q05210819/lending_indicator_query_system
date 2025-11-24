@@ -115,7 +115,7 @@
                 <img v-if="profileForm.avatar" :src="profileForm.avatar" class="avatar" />
                 <el-icon v-else class="avatar-uploader-icon"><Plus /></el-icon>
               </el-upload>
-              <div class="upload-tip">支持 jpg、png 格式，大小不超过 2MB</div>
+              <div class="upload-tip">支持 jpg、png 格式，大小不超过 500KB，自动压缩为 200x200</div>
             </el-form-item>
 
             <el-form-item label="部门">
@@ -324,29 +324,69 @@ const saveUserProfile = async () => {
 // 上传头像前的验证
 const beforeAvatarUpload = (file) => {
   const isImage = file.type.startsWith('image/')
-  const isLt2M = file.size / 1024 / 1024 < 2
+  const isLt500K = file.size / 1024 < 500  // 限制为 500KB
 
   if (!isImage) {
     ElMessage.error('只能上传图片文件!')
     return false
   }
-  if (!isLt2M) {
-    ElMessage.error('图片大小不能超过 2MB!')
+  if (!isLt500K) {
+    ElMessage.error('图片大小不能超过 500KB!')
     return false
   }
   return true
 }
 
+// 压缩图片
+const compressImage = (file, maxWidth = 200, maxHeight = 200, quality = 0.8) => {
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onload = (e) => {
+      const img = new Image()
+      img.onload = () => {
+        const canvas = document.createElement('canvas')
+        let width = img.width
+        let height = img.height
+
+        // 计算缩放比例
+        if (width > height) {
+          if (width > maxWidth) {
+            height = (height * maxWidth) / width
+            width = maxWidth
+          }
+        } else {
+          if (height > maxHeight) {
+            width = (width * maxHeight) / height
+            height = maxHeight
+          }
+        }
+
+        canvas.width = width
+        canvas.height = height
+
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(img, 0, 0, width, height)
+
+        // 转换为 base64
+        const compressedBase64 = canvas.toDataURL('image/jpeg', quality)
+        resolve(compressedBase64)
+      }
+      img.src = e.target.result
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
 // 上传头像
-const uploadAvatar = ({ file }) => {
-  // 这里使用 FileReader 预览图片
-  // 实际项目中应该上传到服务器
-  const reader = new FileReader()
-  reader.onload = (e) => {
-    profileForm.avatar = e.target.result
+const uploadAvatar = async ({ file }) => {
+  try {
+    // 压缩图片
+    const compressedImage = await compressImage(file, 200, 200, 0.8)
+    profileForm.avatar = compressedImage
     ElMessage.success('头像上传成功')
+  } catch (error) {
+    ElMessage.error('头像处理失败')
   }
-  reader.readAsDataURL(file)
 }
 
 onMounted(() => {

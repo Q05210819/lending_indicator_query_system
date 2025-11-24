@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import router from '@/router'
 
@@ -7,6 +7,9 @@ const request = axios.create({
   baseURL: '/api',
   timeout: 30000
 })
+
+// 标记是否已经显示了登录过期提示
+let isShowingLoginExpired = false
 
 // 请求拦截器
 request.interceptors.request.use(
@@ -37,11 +40,19 @@ request.interceptors.response.use(
       switch (status) {
         case 401:
           // 如果是登录请求失败，不显示"登录已过期"
-          if (!isLoginRequest) {
-            ElMessage.error('登录已过期，请重新登录')
-            const userStore = useUserStore()
-            userStore.userLogout()
-            router.push('/login')
+          if (!isLoginRequest && !isShowingLoginExpired) {
+            isShowingLoginExpired = true
+            ElMessageBox.alert('您的登录已过期，请重新登录', '提示', {
+              confirmButtonText: '确定',
+              type: 'warning',
+              showClose: false,
+              callback: () => {
+                isShowingLoginExpired = false
+                const userStore = useUserStore()
+                userStore.userLogout()
+                router.push('/login')
+              }
+            })
           }
           // 登录请求的错误由组件自己处理
           break
@@ -60,6 +71,8 @@ request.interceptors.response.use(
             ElMessage.error(error.response.data.message || '请求失败')
           }
       }
+    } else if (error.code === 'ECONNABORTED') {
+      ElMessage.error('请求超时，请稍后重试')
     } else {
       ElMessage.error('网络错误，请检查网络连接')
     }

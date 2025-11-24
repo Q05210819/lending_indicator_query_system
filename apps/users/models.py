@@ -30,7 +30,7 @@ class User(AbstractUser):
 class UserProfile(models.Model):
     """用户资料"""
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
-    avatar = models.CharField('头像', max_length=255, blank=True, null=True)
+    avatar = models.TextField('头像', blank=True, null=True)  # 改为 TextField 支持 base64 图片
     department = models.CharField('部门', max_length=100, blank=True, null=True)
     position = models.CharField('职位', max_length=100, blank=True, null=True)
     

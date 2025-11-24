@@ -33,6 +33,7 @@
           </template>
           <el-menu-item index="/statistics">统计报表</el-menu-item>
           <el-menu-item index="/map">企业地图</el-menu-item>
+          <el-menu-item index="/ai-analysis">AI智能分析</el-menu-item>
         </el-sub-menu>
         
         <el-sub-menu index="admin" v-if="userStore.user?.role === 'admin'">
@@ -43,6 +44,7 @@
           <el-menu-item index="/users">用户管理</el-menu-item>
           <el-menu-item index="/permissions">权限管理</el-menu-item>
           <el-menu-item index="/data-import">数据导入</el-menu-item>
+          <el-menu-item index="/ai-records">AI分析记录</el-menu-item>
         </el-sub-menu>
       </el-menu>
     </el-aside>
@@ -60,7 +62,13 @@
         <div class="header-right">
           <el-dropdown @command="handleCommand">
             <span class="user-info">
-              <el-icon><User /></el-icon>
+              <img 
+                v-if="userStore.user?.profile?.avatar" 
+                :src="userStore.user.profile.avatar" 
+                class="user-avatar"
+                alt="用户头像"
+              />
+              <el-icon v-else><User /></el-icon>
               {{ userStore.user?.username }}
             </span>
             <template #dropdown>
@@ -168,6 +176,14 @@ const handleCommand = async (command) => {
 
 .user-info:hover {
   background: #f5f7fa;
+}
+
+.user-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  margin-right: 5px;
 }
 
 .main-content {

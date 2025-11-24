@@ -61,6 +61,12 @@ const routes = [
         component: () => import('@/views/Profile.vue'),
         meta: { title: '个人信息' }
       },
+      {
+        path: 'ai-analysis',
+        name: 'AIAnalysis',
+        component: () => import('@/views/ai/Analysis.vue'),
+        meta: { title: 'AI智能分析' }
+      },
       // 管理员功能
       {
         path: 'users',
@@ -79,6 +85,12 @@ const routes = [
         name: 'DataImport',
         component: () => import('@/views/admin/DataImport.vue'),
         meta: { title: '数据导入', requiresAdmin: true }
+      },
+      {
+        path: 'ai-records',
+        name: 'AIRecords',
+        component: () => import('@/views/admin/AIRecords.vue'),
+        meta: { title: 'AI分析记录', requiresAdmin: true }
       }
     ]
   }

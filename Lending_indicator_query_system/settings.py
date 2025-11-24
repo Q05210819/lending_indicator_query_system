@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "apps.companies",
     "apps.risk_assessment",
     "apps.permissions",
+    "apps.ai_analysis",
 ]
 
 MIDDLEWARE = [
