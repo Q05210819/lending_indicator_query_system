@@ -1,8 +1,12 @@
 <template>
   <div class="dashboard">
+    <!-- 统计卡片 -->
     <el-row :gutter="20">
-      <el-col :span="6" v-for="item in stats" :key="item.title">
-        <el-card class="stat-card">
+      <el-col :span="6" v-for="(item, index) in stats" :key="item.title">
+        <!-- 骨架屏 -->
+        <SkeletonCard v-if="loading" />
+        <!-- 实际内容 -->
+        <el-card v-else class="stat-card" :style="{ animationDelay: `${index * 0.1}s` }">
           <div class="stat-content">
             <div class="stat-icon" :style="{ background: item.color }">
               <el-icon :size="30"><component :is="item.icon" /></el-icon>
@@ -16,25 +20,40 @@
       </el-col>
     </el-row>
 
+    <!-- 图表 -->
     <el-row style="margin-top: 20px;">
       <el-col :span="24">
         <el-card class="chart-card">
-          <div ref="chartRef2" style="height: 400px;"></div>
+          <ChartSkeleton v-if="loading" />
+          <div v-else ref="chartRef2" style="height: 400px;"></div>
         </el-card>
       </el-col>
     </el-row>
 
+    <!-- 企业列表 -->
     <el-row style="margin-top: 20px;">
       <el-col :span="24">
         <el-card>
           <template #header>
-            <span>最近企业立案次数统计</span>
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span>最近企业立案次数统计</span>
+              <el-button 
+                v-if="!loading" 
+                size="small" 
+                type="primary" 
+                :icon="Refresh" 
+                @click="refreshData"
+                :loading="refreshing"
+              >
+                刷新数据
+              </el-button>
+            </div>
           </template>
           <el-table 
             :data="recentCompanies" 
             style="width: 100%"
             stripe
-            v-loading="recentCompanies.length === 0"
+            v-loading="loading"
           >
             <el-table-column prop="id" label="#" width="100" align="center" />
             <el-table-column prop="name" label="公司名称" min-width="300" show-overflow-tooltip />
@@ -49,23 +68,28 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, nextTick } from 'vue'
 import * as echarts from 'echarts'
-import { OfficeBuilding, Document, Warning, TrendCharts } from '@element-plus/icons-vue'
+import { OfficeBuilding, Document, Warning, TrendCharts, Refresh } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
 import { getStatistics } from '@/api/company'
+import SkeletonCard from '@/components/SkeletonCard.vue'
+import ChartSkeleton from '@/components/ChartSkeleton.vue'
+
+const loading = ref(true)
+const refreshing = ref(false)
 
 const stats = ref([
-  { title: '企业数量', value: '加载中...', icon: OfficeBuilding, color: '#409EFF' },
-  { title: '授信企业', value: '加载中...', icon: Document, color: '#67C23A' },
-  { title: '实施企业', value: '加载中...', icon: Warning, color: '#E6A23C' },
-  { title: '累计金额', value: '加载中...', icon: TrendCharts, color: '#F56C6C' }
+  { title: '企业数量', value: '0', icon: OfficeBuilding, color: '#409EFF' },
+  { title: '授信企业', value: '0', icon: Document, color: '#67C23A' },
+  { title: '实施企业', value: '0', icon: Warning, color: '#E6A23C' },
+  { title: '累计金额', value: '0', icon: TrendCharts, color: '#F56C6C' }
 ])
-
-const currentYear = ref(3) // 默认显示近3年数据
 
 const recentCompanies = ref([])
 const chartRef2 = ref()
 const statisticsData = ref(null)
+let chartInstance = null
 
 // 格式化数字
 const formatNumber = (num) => {
@@ -86,7 +110,11 @@ const formatAmount = (amount) => {
 }
 
 // 加载统计数据
-const loadStatistics = async () => {
+const loadStatistics = async (showLoading = true) => {
+  if (showLoading) {
+    loading.value = true
+  }
+  
   try {
     const data = await getStatistics()
     statisticsData.value = data
@@ -122,14 +150,46 @@ const loadStatistics = async () => {
     // 更新最近企业列表
     recentCompanies.value = data.recent_companies
     
-    // 初始化图表
-    initCharts(data)
+    // 先关闭 loading，让 DOM 渲染
+    loading.value = false
+    
+    // 等待 DOM 更新后再初始化图表
+    await nextTick()
+    await new Promise(resolve => setTimeout(resolve, 50))
+    
+    // 初始化或更新图表
+    if (chartInstance) {
+      updateCharts(data)
+    } else {
+      initCharts(data)
+    }
+    
+    if (showLoading) {
+      ElMessage.success('数据加载成功')
+    }
   } catch (error) {
     console.error('加载统计数据失败:', error)
+    ElMessage.error('数据加载失败，请稍后重试')
+    loading.value = false
+  } finally {
+    refreshing.value = false
   }
 }
 
+// 刷新数据
+const refreshData = async () => {
+  refreshing.value = true
+  await loadStatistics(false)
+  ElMessage.success('数据已刷新')
+}
+
 const initCharts = (data) => {
+  // 确保 DOM 元素存在
+  if (!chartRef2.value) {
+    console.error('图表容器未找到')
+    return
+  }
+  
   // 获取当前年份的数据
   const getYearData = (year) => {
     const suffix = `_${year}y`
@@ -143,9 +203,10 @@ const initCharts = (data) => {
   
   const year3Data = getYearData(3)
   
-  // 图表配置
-  const chart2 = echarts.init(chartRef2.value)
-  chart2.setOption({
+  try {
+    // 图表配置
+    chartInstance = echarts.init(chartRef2.value)
+    chartInstance.setOption({
     title: {
       text: '统计信息',
       left: 'center',
@@ -227,10 +288,43 @@ const initCharts = (data) => {
     }]
   })
   
-  // 响应式调整
-  window.addEventListener('resize', () => {
-    chart2.resize()
-  })
+    // 响应式调整
+    window.addEventListener('resize', () => {
+      if (chartInstance) {
+        chartInstance.resize()
+      }
+    })
+  } catch (error) {
+    console.error('图表初始化失败:', error)
+  }
+}
+
+// 更新图表数据
+const updateCharts = (data) => {
+  const getYearData = (year) => {
+    const suffix = `_${year}y`
+    return {
+      case: data[`total_case${suffix}`] || 0,
+      filing: data[`total_filing${suffix}`] || 0,
+      execution: data[`total_execution${suffix}`] || 0,
+      judgment: data[`total_judgment${suffix}`] || 0
+    }
+  }
+  
+  const year3Data = getYearData(3)
+  
+  if (chartInstance) {
+    chartInstance.setOption({
+      series: [{
+        data: [
+          year3Data.case,
+          year3Data.filing,
+          year3Data.execution,
+          year3Data.judgment
+        ]
+      }]
+    })
+  }
 }
 
 onMounted(() => {
@@ -246,6 +340,19 @@ onMounted(() => {
 .stat-card {
   cursor: pointer;
   transition: all 0.3s;
+  animation: fadeInUp 0.5s ease-out forwards;
+  opacity: 0;
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .stat-card:hover {

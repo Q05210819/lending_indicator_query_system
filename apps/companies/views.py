@@ -1,6 +1,7 @@
 from rest_framework import viewsets, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.permissions import AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
 from .models import Company, CaseInfo, RiskIndicator
 from .serializers import CompanySerializer, CompanyListSerializer, CaseInfoSerializer
@@ -52,99 +53,46 @@ class CompanyViewSet(viewsets.ModelViewSet):
         serializer = CaseInfoSerializer(cases, many=True)
         return Response(serializer.data)
     
-    @action(detail=False, methods=['get'])
+    @action(detail=False, methods=['get'], permission_classes=[AllowAny])
     def rating_basis(self, request):
-        """获取企业评级基础数据"""
-        from .models import CompanyRatingBasis
+        """获取企业评级基础数据（带缓存）"""
+        from .cache_service import StatisticsCache
         
-        # 获取前100条数据用于大屏展示
-        companies = CompanyRatingBasis.objects.all().order_by('-li_an_3')[:100]
-        
-        data = []
-        for company in companies:
-            data.append({
-                'id': company.id,
-                'company_id': company.company_id,
-                'name': company.name,
-                'f_ren': company.f_ren,
-                'li_an_1': company.li_an_1,
-                'li_an_2': company.li_an_2,
-                'li_an_3': company.li_an_3,
-                'zhi_1': company.zhi_1,
-                'zhi_2': company.zhi_2,
-                'zhi_3': company.zhi_3,
-                'zhuce_money': float(company.zhuce_money) if company.zhuce_money else 0
-            })
+        # 从缓存获取数据
+        data = StatisticsCache.get_rating_basis_list(limit=100)
         
         return Response(data)
     
-    @action(detail=False, methods=['get'])
+    @action(detail=False, methods=['get'], permission_classes=[AllowAny])
     def statistics(self, request):
-        """获取统计数据 - 基于CompanyRatingBasis表"""
-        from django.db.models import Sum, Count, Q
-        from decimal import Decimal
-        from .models import CompanyRatingBasis
+        """获取统计数据（带缓存）- 基于CompanyRatingBasis表"""
+        from .cache_service import StatisticsCache
         
-        # 企业总数（从CompanyRatingBasis表）
-        total_companies = CompanyRatingBasis.objects.count()
+        # 从缓存获取统计数据
+        stats_data = StatisticsCache.get_statistics()
         
-        # 授信企业数（有立案记录的企业）
-        credit_companies = CompanyRatingBasis.objects.filter(li_an_3__gt=0).count()
+        # 获取最近企业列表
+        recent_data = StatisticsCache.get_recent_companies(limit=10)
         
-        # 实施企业数（有执行记录的企业）
-        execution_companies = CompanyRatingBasis.objects.filter(zhi_3__gt=0).count()
+        # 合并数据
+        stats_data['recent_companies'] = recent_data
         
-        # 统计汇总数据
-        rating_stats = CompanyRatingBasis.objects.aggregate(
-            total_judgment_1y=Sum('cai_1'),
-            total_judgment_2y=Sum('cai_2'),
-            total_judgment_3y=Sum('cai_3'),
-            total_case_1y=Sum('s_an_1'),
-            total_case_2y=Sum('s_an_2'),
-            total_case_3y=Sum('s_an_3'),
-            total_filing_1y=Sum('li_an_1'),
-            total_filing_2y=Sum('li_an_2'),
-            total_filing_3y=Sum('li_an_3'),
-            total_execution_1y=Sum('zhi_1'),
-            total_execution_2y=Sum('zhi_2'),
-            total_execution_3y=Sum('zhi_3'),
-            total_registered_capital=Sum('zhuce_money')
-        )
+        return Response(stats_data)
+    
+    @action(detail=False, methods=['post'])
+    def refresh_cache(self, request):
+        """手动刷新缓存（管理员功能）"""
+        from .cache_service import StatisticsCache
         
-        # 最近的企业（按立案次数排序）
-        recent_companies = CompanyRatingBasis.objects.order_by('-li_an_3', '-id')[:10]
-        recent_data = []
-        for idx, company in enumerate(recent_companies, 1):
-            recent_data.append({
-                'id': company.id_num or company.id,
-                'name': company.name,
-                'year1': company.li_an_1,
-                'year2': company.li_an_2,
-                'year3': company.li_an_3,
-            })
+        # 检查管理员权限
+        if not request.user.is_staff and request.user.role != 'admin':
+            return Response(
+                {'error': '权限不足'},
+                status=403
+            )
         
-        return Response({
-            'total_companies': total_companies,
-            'credit_companies': credit_companies,
-            'execution_companies': execution_companies,
-            'total_registered_capital': float(rating_stats['total_registered_capital'] or 0),
-            # 近1年数据
-            'total_judgment_1y': rating_stats['total_judgment_1y'] or 0,
-            'total_case_1y': rating_stats['total_case_1y'] or 0,
-            'total_filing_1y': rating_stats['total_filing_1y'] or 0,
-            'total_execution_1y': rating_stats['total_execution_1y'] or 0,
-            # 近2年数据
-            'total_judgment_2y': rating_stats['total_judgment_2y'] or 0,
-            'total_case_2y': rating_stats['total_case_2y'] or 0,
-            'total_filing_2y': rating_stats['total_filing_2y'] or 0,
-            'total_execution_2y': rating_stats['total_execution_2y'] or 0,
-            # 近3年数据
-            'total_judgment_3y': rating_stats['total_judgment_3y'] or 0,
-            'total_case_3y': rating_stats['total_case_3y'] or 0,
-            'total_filing_3y': rating_stats['total_filing_3y'] or 0,
-            'total_execution_3y': rating_stats['total_execution_3y'] or 0,
-            'recent_companies': recent_data
-        })
+        result = StatisticsCache.refresh_all_cache()
+        return Response(result)
     
     @action(detail=False, methods=['post'])
     def import_data(self, request):

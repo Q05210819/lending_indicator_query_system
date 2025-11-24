@@ -108,7 +108,7 @@ const handleCommand = async (command) => {
     await userStore.userLogout()
     router.push('/login')
   } else if (command === 'profile') {
-    ElMessage.info('个人信息功能开发中')
+    router.push('/profile')
   }
 }
 </script>

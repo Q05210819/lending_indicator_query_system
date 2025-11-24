@@ -178,3 +178,58 @@ class UserViewSet(viewsets.ModelViewSet):
             'admin_users': admin_users,
             'normal_users': normal_users
         })
+    
+    @action(detail=False, methods=['put'])
+    def update_profile(self, request):
+        """更新当前用户信息"""
+        user = request.user
+        
+        # 更新基本信息
+        if 'email' in request.data:
+            user.email = request.data['email']
+        if 'phone' in request.data:
+            user.phone = request.data['phone']
+        user.save()
+        
+        # 更新个人资料
+        if 'profile' in request.data:
+            from .models import UserProfile
+            profile, created = UserProfile.objects.get_or_create(user=user)
+            profile_data = request.data['profile']
+            
+            if 'avatar' in profile_data:
+                profile.avatar = profile_data['avatar']
+            if 'department' in profile_data:
+                profile.department = profile_data['department']
+            if 'position' in profile_data:
+                profile.position = profile_data['position']
+            profile.save()
+        
+        return Response({
+            'message': '个人信息更新成功',
+            'user': UserSerializer(user).data
+        })
+    
+    @action(detail=False, methods=['post'])
+    def change_password(self, request):
+        """修改当前用户密码"""
+        user = request.user
+        old_password = request.data.get('old_password')
+        new_password = request.data.get('new_password')
+        
+        if not old_password or not new_password:
+            return Response({'error': '请提供旧密码和新密码'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # 验证旧密码
+        if not user.check_password(old_password):
+            return Response({'error': '当前密码错误'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # 验证新密码长度
+        if len(new_password) < 6:
+            return Response({'error': '新密码长度至少6位'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        # 设置新密码
+        user.set_password(new_password)
+        user.save()
+        
+        return Response({'message': '密码修改成功'})

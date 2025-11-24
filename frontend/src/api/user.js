@@ -31,3 +31,11 @@ export const updateUser = (id, data) => {
 export const deleteUser = (id) => {
   return request.delete(`/users/${id}/`)
 }
+
+export const updateUserProfile = (data) => {
+  return request.put('/users/update_profile/', data)
+}
+
+export const changeUserPassword = (data) => {
+  return request.post('/users/change_password/', data)
+}

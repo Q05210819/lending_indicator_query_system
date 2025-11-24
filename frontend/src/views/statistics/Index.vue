@@ -1,12 +1,7 @@
 <template>
-  <div class="statistics-screen">
-    <!-- 顶部标题 -->
-<!--    <div class="screen-header">-->
-<!--      <h1 class="screen-title">企业数据统计大屏</h1>-->
-<!--    </div>-->
-
+  <div class="statistics-screen" v-loading="loading" element-loading-text="正在加载数据...">
     <!-- 主要内容区域 -->
-    <div class="screen-content">
+    <div class="screen-content" v-show="!loading">
       <!-- 第一行：服务内容和企业立案情况 -->
       <el-row :gutter="20" class="screen-row">
         <!-- 左侧：服务内容 -->
@@ -109,7 +104,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import { 
   OfficeBuilding, 
@@ -166,26 +161,40 @@ const formatAmount = (amount) => {
   return amount.toLocaleString()
 }
 
-// 加载统计数据
+const loading = ref(true)
+
+// 加载统计数据（优化版）
 const loadStatistics = async () => {
+  loading.value = true
+  
   try {
-    const data = await getStatistics()
-    stats.value = data
+    // 并行加载数据，提升速度
+    const [statsData, companiesResponse] = await Promise.all([
+      getStatistics(),
+      request.get('/companies/rating_basis/')
+    ])
     
-    // 加载公司数据用于滚动表格
-    const response = await request.get('/companies/rating_basis/')
-    companiesData.value = response.data || response
+    stats.value = statsData
+    companiesData.value = companiesResponse.data || companiesResponse
     
     // 初始化显示数据
     displayCompanies.value = [...companiesData.value.slice(0, 8)]
     
+    // 等待 DOM 更新后再初始化图表
+    loading.value = false
+    
+    // 使用 nextTick 确保 DOM 已渲染
+    await nextTick()
+    await new Promise(resolve => setTimeout(resolve, 100))
+    
     // 初始化图表
-    initCharts(data)
+    initCharts(statsData)
     
     // 启动滚动
     startScroll()
   } catch (error) {
     console.error('加载统计数据失败:', error)
+    loading.value = false
   }
 }
 
@@ -212,6 +221,12 @@ const startScroll = () => {
 
 // 初始化图表
 const initCharts = (data) => {
+  // 确保 DOM 已经渲染
+  if (!pieChartRef.value || !lineChartRef.value) {
+    console.error('图表容器未找到')
+    return
+  }
+  
   // 饼图 - 企业类型分布
   const pieChart = echarts.init(pieChartRef.value)
   pieChart.setOption({
