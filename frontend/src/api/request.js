@@ -8,8 +8,8 @@ const request = axios.create({
   timeout: 30000
 })
 
-// 标记是否已经显示了登录过期提示
-let isShowingLoginExpired = false
+// 标记是否已经处理了登录过期
+let isHandlingLoginExpired = false
 
 // 请求拦截器
 request.interceptors.request.use(
@@ -40,19 +40,34 @@ request.interceptors.response.use(
       switch (status) {
         case 401:
           // 如果是登录请求失败，不显示"登录已过期"
-          if (!isLoginRequest && !isShowingLoginExpired) {
-            isShowingLoginExpired = true
-            ElMessageBox.alert('您的登录已过期，请重新登录', '提示', {
-              confirmButtonText: '确定',
-              type: 'warning',
-              showClose: false,
-              callback: () => {
-                isShowingLoginExpired = false
-                const userStore = useUserStore()
-                userStore.userLogout()
-                router.push('/login')
-              }
-            })
+          if (!isLoginRequest && !isHandlingLoginExpired) {
+            isHandlingLoginExpired = true
+            
+            // 立即清理用户信息和跳转
+            const userStore = useUserStore()
+            userStore.userLogout()
+            
+            // 如果已经在登录页，不显示提示
+            if (router.currentRoute.value.path !== '/login') {
+              ElMessageBox.alert('您的登录已过期，请重新登录', '提示', {
+                confirmButtonText: '确定',
+                type: 'warning',
+                showClose: false,
+                callback: () => {
+                  router.push('/login').then(() => {
+                    // 跳转完成后重置标记
+                    setTimeout(() => {
+                      isHandlingLoginExpired = false
+                    }, 1000)
+                  })
+                }
+              })
+            } else {
+              // 已经在登录页，直接重置标记
+              setTimeout(() => {
+                isHandlingLoginExpired = false
+              }, 1000)
+            }
           }
           // 登录请求的错误由组件自己处理
           break

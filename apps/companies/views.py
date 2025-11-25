@@ -1,10 +1,13 @@
-from rest_framework import viewsets, filters
+from rest_framework import viewsets, filters, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
-from .models import Company, CaseInfo, RiskIndicator
-from .serializers import CompanySerializer, CompanyListSerializer, CaseInfoSerializer
+from .models import Company, CaseInfo, RiskIndicator, CompanyRatingBasis
+from .serializers import (
+    CompanySerializer, CompanyListSerializer, CaseInfoSerializer,
+    CompanyRatingBasisSerializer, CompanyRatingBasisListSerializer
+)
 
 
 class CompanyViewSet(viewsets.ModelViewSet):
@@ -195,3 +198,158 @@ class CaseInfoViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['company', 'role', 'case_status']
     search_fields = ['case_number', 'case_reason', 'court']
+
+
+class CompanyRatingBasisViewSet(viewsets.ReadOnlyModelViewSet):
+    """企业评级基础数据视图集（只读 - 性能优化）"""
+    queryset = CompanyRatingBasis.objects.all()
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['name', 'usc_code', 'f_ren']  # 减少搜索字段，提高性能
+    ordering_fields = ['created_at', 'est_date', 'li_an_3', 'zhi_3', 'zhuce_money']
+    ordering = ['-id']  # 使用主键排序，比立案次数快
+    
+    def get_queryset(self):
+        """优化查询集 - 只查询必要的字段"""
+        queryset = CompanyRatingBasis.objects.only(
+            'id', 'name', 'f_ren', 'zhuce_money', 'qiye_type',
+            'usc_code', 'li_an_3', 'zhi_3', 'est_date'
+        )
+        
+        # 企业名称模糊查询
+        name = self.request.query_params.get('name', None)
+        if name:
+            queryset = queryset.filter(name__icontains=name)
+        
+        # 法人代表模糊查询
+        legal_person = self.request.query_params.get('legal_person', None)
+        if legal_person:
+            queryset = queryset.filter(f_ren__icontains=legal_person)
+        
+        # 统一社会信用代码查询
+        usc_code = self.request.query_params.get('usc_code', None)
+        if usc_code:
+            queryset = queryset.filter(usc_code__icontains=usc_code)
+        
+        return queryset
+
+    
+    def get_serializer_class(self):
+        if self.action == 'list':
+            return CompanyRatingBasisListSerializer
+        return CompanyRatingBasisSerializer
+    
+    @action(detail=False, methods=['get'])
+    def statistics(self, request):
+        """获取统计信息"""
+        queryset = self.filter_queryset(self.get_queryset())
+        
+        from django.db.models import Sum, Avg, Count
+        
+        stats = queryset.aggregate(
+            total_count=Count('id'),
+            total_capital=Sum('zhuce_money'),
+            avg_capital=Avg('zhuce_money'),
+            total_cases=Sum('s_an_3'),
+            total_filings=Sum('li_an_3'),
+            total_executions=Sum('zhi_3'),
+        )
+        
+        # 风险等级分布
+        low_risk = queryset.filter(li_an_3=0, zhi_3=0).count()
+        medium_risk = queryset.filter(li_an_3__gt=0, li_an_3__lte=5).count()
+        high_risk = queryset.filter(li_an_3__gt=5).count()
+        
+        return Response({
+            'total_count': stats['total_count'],
+            'total_capital': float(stats['total_capital'] or 0),
+            'avg_capital': float(stats['avg_capital'] or 0),
+            'total_cases': stats['total_cases'] or 0,
+            'total_filings': stats['total_filings'] or 0,
+            'total_executions': stats['total_executions'] or 0,
+            'risk_distribution': {
+                'low': low_risk,
+                'medium': medium_risk,
+                'high': high_risk
+            }
+        })
+    
+    @action(detail=True, methods=['get'])
+    def risk_analysis(self, request, pk=None):
+        """获取企业风险分析（基于新的评估逻辑）"""
+        company = self.get_object()
+        
+        # 计算各维度累计值（处理None值）
+        cai_total = (company.cai_1 or 0) + (company.cai_2 or 0) + (company.cai_3 or 0)
+        zhi_total = (company.zhi_1 or 0) + (company.zhi_2 or 0) + (company.zhi_3 or 0)
+        s_an_total = (company.s_an_1 or 0) + (company.s_an_2 or 0) + (company.s_an_3 or 0)
+        li_an_total = (company.li_an_1 or 0) + (company.li_an_2 or 0) + (company.li_an_3 or 0)
+        
+        # 各维度得分计算（归一化到0-100）
+        cai_score = min(cai_total * 5, 100)  # 裁判次数得分
+        zhi_score = min(zhi_total * 10, 100)  # 被执行次数得分
+        s_an_score = min(s_an_total / 10000, 100)  # 涉案金额得分（万元单位转换）
+        li_an_score = min(li_an_total * 5, 100)  # 立案次数得分
+        
+        # 加权计算总分（按照新的评估逻辑）
+        total_score = (
+            cai_score * 0.25 +  # 裁判次数权重25%
+            zhi_score * 0.3 +   # 被执行次数权重30%
+            s_an_score * 0.25 + # 涉案金额权重25%
+            li_an_score * 0.2   # 立案次数权重20%
+        )
+        
+        # 风险因素列表
+        risk_factors = []
+        if cai_total > 0:
+            risk_factors.append(f'近3年被裁判{cai_total}次（得分：{cai_score:.1f}）')
+        if zhi_total > 0:
+            risk_factors.append(f'近3年被执行{zhi_total}次（得分：{zhi_score:.1f}）')
+        if s_an_total > 0:
+            risk_factors.append(f'近3年涉案金额{s_an_total}万元（得分：{s_an_score:.1f}）')
+        if li_an_total > 0:
+            risk_factors.append(f'近3年立案{li_an_total}次（得分：{li_an_score:.1f}）')
+        
+        # 风险等级判定
+        if total_score < 30:
+            risk_level = '低风险'
+            risk_color = 'success'
+        elif total_score < 60:
+            risk_level = '中风险'
+            risk_color = 'warning'
+        else:
+            risk_level = '高风险'
+            risk_color = 'danger'
+        
+        return Response({
+            'company_name': company.name,
+            'risk_score': round(total_score, 2),
+            'risk_level': risk_level,
+            'risk_color': risk_color,
+            'risk_factors': risk_factors,
+            'score_breakdown': {
+                'cai_score': round(cai_score, 2),
+                'zhi_score': round(zhi_score, 2),
+                's_an_score': round(s_an_score, 2),
+                'li_an_score': round(li_an_score, 2),
+            },
+            'indicators': {
+                'judgments_1y': company.cai_1 or 0,
+                'judgments_2y': company.cai_2 or 0,
+                'judgments_3y': company.cai_3 or 0,
+                'executions_1y': company.zhi_1 or 0,
+                'executions_2y': company.zhi_2 or 0,
+                'executions_3y': company.zhi_3 or 0,
+                'cases_1y': company.s_an_1 or 0,
+                'cases_2y': company.s_an_2 or 0,
+                'cases_3y': company.s_an_3 or 0,
+                'filings_1y': company.li_an_1 or 0,
+                'filings_2y': company.li_an_2 or 0,
+                'filings_3y': company.li_an_3 or 0,
+            },
+            'totals': {
+                'judgments_total': cai_total,
+                'executions_total': zhi_total,
+                'cases_total': s_an_total,
+                'filings_total': li_an_total,
+            }
+        })

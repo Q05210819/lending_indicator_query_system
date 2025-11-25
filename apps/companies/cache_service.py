@@ -23,15 +23,21 @@ class StatisticsCache:
     def get_statistics(cls):
         """获取统计数据（带缓存）"""
         # 尝试从缓存获取
-        cached_data = cache.get(cls.CACHE_KEY_STATISTICS)
-        if cached_data:
-            return cached_data
+        try:
+            cached_data = cache.get(cls.CACHE_KEY_STATISTICS)
+            if cached_data:
+                return cached_data
+        except:
+            pass  # Redis 不可用时跳过缓存
         
         # 缓存未命中，查询数据库
         data = cls._calculate_statistics()
         
         # 存入缓存
-        cache.set(cls.CACHE_KEY_STATISTICS, data, cls.CACHE_TIMEOUT)
+        try:
+            cache.set(cls.CACHE_KEY_STATISTICS, data, cls.CACHE_TIMEOUT)
+        except:
+            pass  # Redis 不可用时跳过缓存
         
         return data
     
@@ -41,9 +47,12 @@ class StatisticsCache:
         cache_key = f'{cls.CACHE_KEY_RATING_BASIS}:{limit}'
         
         # 尝试从缓存获取
-        cached_data = cache.get(cache_key)
-        if cached_data:
-            return cached_data
+        try:
+            cached_data = cache.get(cache_key)
+            if cached_data:
+                return cached_data
+        except:
+            pass  # Redis 不可用时跳过缓存
         
         # 缓存未命中，查询数据库
         companies = CompanyRatingBasis.objects.all().order_by('-li_an_3')[:limit]
@@ -52,7 +61,7 @@ class StatisticsCache:
         for company in companies:
             data.append({
                 'id': company.id,
-                'company_id': company.company_id,
+                'firm_id': company.firm_id or '',
                 'name': company.name,
                 'f_ren': company.f_ren,
                 'li_an_1': company.li_an_1,
@@ -65,7 +74,10 @@ class StatisticsCache:
             })
         
         # 存入缓存
-        cache.set(cache_key, data, cls.CACHE_TIMEOUT)
+        try:
+            cache.set(cache_key, data, cls.CACHE_TIMEOUT)
+        except:
+            pass  # Redis 不可用时跳过缓存
         
         return data
     
@@ -75,9 +87,12 @@ class StatisticsCache:
         cache_key = f'{cls.CACHE_KEY_RECENT_COMPANIES}:{limit}'
         
         # 尝试从缓存获取
-        cached_data = cache.get(cache_key)
-        if cached_data:
-            return cached_data
+        try:
+            cached_data = cache.get(cache_key)
+            if cached_data:
+                return cached_data
+        except:
+            pass  # Redis 不可用时跳过缓存
         
         # 缓存未命中，查询数据库
         recent_companies = CompanyRatingBasis.objects.order_by('-li_an_3', '-id')[:limit]
@@ -85,7 +100,7 @@ class StatisticsCache:
         data = []
         for idx, company in enumerate(recent_companies, 1):
             data.append({
-                'id': company.id_num or company.id,
+                'id': company.id,
                 'name': company.name,
                 'year1': company.li_an_1,
                 'year2': company.li_an_2,
@@ -93,7 +108,10 @@ class StatisticsCache:
             })
         
         # 存入缓存
-        cache.set(cache_key, data, cls.CACHE_TIMEOUT)
+        try:
+            cache.set(cache_key, data, cls.CACHE_TIMEOUT)
+        except:
+            pass  # Redis 不可用时跳过缓存
         
         return data
     
@@ -174,8 +192,10 @@ class StatisticsCache:
     @classmethod
     def clear_cache(cls):
         """清除所有缓存"""
-        cache.delete(cls.CACHE_KEY_STATISTICS)
-        cache.delete(f'{cls.CACHE_KEY_RATING_BASIS}:100')
-        cache.delete(f'{cls.CACHE_KEY_RECENT_COMPANIES}:10')
-        
-        return {'status': 'success', 'message': '缓存清除成功'}
+        try:
+            cache.delete(cls.CACHE_KEY_STATISTICS)
+            cache.delete(f'{cls.CACHE_KEY_RATING_BASIS}:100')
+            cache.delete(f'{cls.CACHE_KEY_RECENT_COMPANIES}:10')
+            return {'status': 'success', 'message': '缓存清除成功'}
+        except:
+            return {'status': 'warning', 'message': 'Redis 不可用，跳过缓存清除'}

@@ -28,27 +28,64 @@ class AIAnalysisViewSet(viewsets.ModelViewSet):
         """
         AI智能分析接口
         
+        支持两种方式：
+        1. 直接传入企业ID（从CompanyRatingBasis表获取数据）
+        2. 手动输入企业信息
+        
         POST /api/ai-analysis/analyze/
-        {
+        方式1: { "company_id": 123 }
+        方式2: {
             "company_name": "重庆某某科技有限公司",
             "registered_capital": 500,
             "establishment_date": "2018-01-01",
             "business_scope": "软件开发、技术服务",
-            "case_count_1y": 3,
-            "case_amount_1y": 150,
-            "execution_count_1y": 1,
-            "judgment_count_1y": 2
+            "cai_1": 1, "cai_2": 2, "cai_3": 3,
+            "zhi_1": 0, "zhi_2": 1, "zhi_3": 2,
+            "s_an_1": 1000, "s_an_2": 2000, "s_an_3": 5000,
+            "li_an_1": 2, "li_an_2": 3, "li_an_3": 5
         }
         """
-        # 验证输入数据
-        input_serializer = AIAnalysisInputSerializer(data=request.data)
-        if not input_serializer.is_valid():
-            return Response(
-                {'error': '输入数据验证失败', 'details': input_serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        from apps.companies.models import CompanyRatingBasis
         
-        company_data = input_serializer.validated_data
+        company_data = {}
+        company_id = request.data.get('company_id')
+        
+        # 方式1：从CompanyRatingBasis表获取数据
+        if company_id:
+            try:
+                company = CompanyRatingBasis.objects.get(id=company_id)
+                company_data = {
+                    'company_name': company.name,
+                    'registered_capital': float(company.zhuce_money or company.reg_cap or 0),
+                    'establishment_date': str(company.est_date) if company.est_date else '',
+                    'business_scope': company.jing_fan or company.ope_scope or '',
+                    'cai_1': company.cai_1 or 0,
+                    'cai_2': company.cai_2 or 0,
+                    'cai_3': company.cai_3 or 0,
+                    'zhi_1': company.zhi_1 or 0,
+                    'zhi_2': company.zhi_2 or 0,
+                    'zhi_3': company.zhi_3 or 0,
+                    's_an_1': company.s_an_1 or 0,
+                    's_an_2': company.s_an_2 or 0,
+                    's_an_3': company.s_an_3 or 0,
+                    'li_an_1': company.li_an_1 or 0,
+                    'li_an_2': company.li_an_2 or 0,
+                    'li_an_3': company.li_an_3 or 0,
+                }
+            except CompanyRatingBasis.DoesNotExist:
+                return Response(
+                    {'error': '企业不存在'},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+        else:
+            # 方式2：使用手动输入的数据
+            input_serializer = AIAnalysisInputSerializer(data=request.data)
+            if not input_serializer.is_valid():
+                return Response(
+                    {'error': '输入数据验证失败', 'details': input_serializer.errors},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            company_data = input_serializer.validated_data
         
         # 调用AI服务
         ai_service = ZhipuAIService()
@@ -70,10 +107,10 @@ class AIAnalysisViewSet(viewsets.ModelViewSet):
             registered_capital=company_data.get('registered_capital'),
             establishment_date=company_data.get('establishment_date'),
             business_scope=company_data.get('business_scope', ''),
-            case_count_1y=company_data.get('case_count_1y', 0),
-            case_amount_1y=company_data.get('case_amount_1y', 0),
-            execution_count_1y=company_data.get('execution_count_1y', 0),
-            judgment_count_1y=company_data.get('judgment_count_1y', 0),
+            case_count_1y=company_data.get('li_an_1', 0),
+            case_amount_1y=company_data.get('s_an_1', 0),
+            execution_count_1y=company_data.get('zhi_1', 0),
+            judgment_count_1y=company_data.get('cai_1', 0),
             ai_response=ai_result['content'],
             risk_level=risk_info['risk_level'],
             lending_suggestion=risk_info['lending_suggestion']

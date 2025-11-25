@@ -3,7 +3,7 @@
     <el-card class="analysis-card">
       <template #header>
         <div class="card-header">
-          <span>🤖 AI 智能放贷分析</span>
+          <span>AI 智能放贷分析</span>
           <el-button type="primary" size="small" @click="showHistory">
             查看历史记录
           </el-button>
@@ -126,7 +126,7 @@
     <el-card v-if="analysisResult" class="result-card" v-loading="analyzing">
       <template #header>
         <div class="result-header">
-          <span>📊 AI 分析结果</span>
+          <span>AI 分析结果</span>
           <div>
             <el-tag :type="getRiskLevelType(analysisResult.risk_level)" size="large">
               {{ analysisResult.risk_level }}

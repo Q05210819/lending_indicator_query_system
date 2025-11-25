@@ -21,10 +21,11 @@
         </el-table-column>
         <el-table-column prop="assessor_name" label="评估人" width="100" />
         <el-table-column prop="created_at" label="评估时间" width="180" />
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link @click="handleView(row)">查看</el-button>
             <el-button type="primary" link @click="handleExport(row)" :loading="exportingId === row.id">导出</el-button>
+            <el-button type="danger" link @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -105,8 +106,8 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { getRiskAssessmentList, getRiskAssessmentDetail } from '@/api/risk'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { getRiskAssessmentList, getRiskAssessmentDetail, deleteRiskAssessment } from '@/api/risk'
 import request from '@/api/request'
 
 const loading = ref(false)
@@ -193,6 +194,36 @@ const getSuggestionText = (suggestion) => {
 const getSuggestionType = (suggestion) => {
   const map = { approve: 'success', review: 'warning', reject: 'danger' }
   return map[suggestion] || 'info'
+}
+
+const handleDelete = async (row) => {
+  try {
+    await ElMessageBox.confirm(
+      `确定要删除企业"${row.company_info?.name}"的风险评估报告吗？`,
+      '删除确认',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning',
+      }
+    )
+    
+    await deleteRiskAssessment(row.id)
+    ElMessage.success('删除成功')
+    
+    // 如果当前页只有一条数据且不是第一页，则返回上一页
+    if (tableData.value.length === 1 && pagination.value.page > 1) {
+      pagination.value.page--
+    }
+    
+    // 重新加载数据
+    await fetchData()
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('删除失败:', error)
+      ElMessage.error('删除失败，请稍后重试')
+    }
+  }
 }
 
 onMounted(() => {

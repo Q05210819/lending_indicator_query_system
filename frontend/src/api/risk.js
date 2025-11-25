@@ -15,3 +15,7 @@ export const getRiskAssessmentDetail = (id) => {
 export const exportPdfReport = (id) => {
   return request.get(`/risk-assessments/${id}/export_pdf/`)
 }
+
+export const deleteRiskAssessment = (id) => {
+  return request.delete(`/risk-assessments/${id}/`)
+}

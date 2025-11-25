@@ -45,6 +45,26 @@ class ZhipuAIService:
             except:
                 pass
         
+        # 计算风险评分（根据新的评估逻辑）
+        cai_total = (data.get('cai_1', 0) or 0) + (data.get('cai_2', 0) or 0) + (data.get('cai_3', 0) or 0)
+        zhi_total = (data.get('zhi_1', 0) or 0) + (data.get('zhi_2', 0) or 0) + (data.get('zhi_3', 0) or 0)
+        s_an_total = (data.get('s_an_1', 0) or 0) + (data.get('s_an_2', 0) or 0) + (data.get('s_an_3', 0) or 0)
+        li_an_total = (data.get('li_an_1', 0) or 0) + (data.get('li_an_2', 0) or 0) + (data.get('li_an_3', 0) or 0)
+        
+        # 各维度得分计算
+        cai_score = min(cai_total * 5, 100)  # 裁判次数得分
+        zhi_score = min(zhi_total * 10, 100)  # 被执行次数得分
+        s_an_score = min(s_an_total / 10000, 100)  # 涉案金额得分（万元单位转换）
+        li_an_score = min(li_an_total * 5, 100)  # 立案次数得分
+        
+        # 加权计算总分
+        total_score = (
+            cai_score * 0.25 +  # 裁判次数权重25%
+            zhi_score * 0.3 +   # 被执行次数权重30%
+            s_an_score * 0.25 + # 涉案金额权重25%
+            li_an_score * 0.2   # 立案次数权重20%
+        )
+        
         prompt = f"""你是一位专业的企业风险评估和信贷审批专家，请根据以下企业信息进行全面的风险分析，并给出是否放贷的专业建议。
 
 【企业基本信息】
@@ -53,22 +73,32 @@ class ZhipuAIService:
 - 成立时间：{data.get('establishment_date', '未提供')}（企业年龄：{company_age}）
 - 经营范围：{data.get('business_scope', '未提供')}
 
-【风险指标数据】
-- 近1年立案次数：{data.get('case_count_1y', 0)}次
-- 近1年涉案金额：{data.get('case_amount_1y', 0)}万元
-- 近1年被执行次数：{data.get('execution_count_1y', 0)}次
-- 近1年被裁判次数：{data.get('judgment_count_1y', 0)}次
+【风险指标数据（近3年累计）】
+- 裁判次数：近1年 {data.get('cai_1', 0)}次，近2年 {data.get('cai_2', 0)}次，近3年 {data.get('cai_3', 0)}次（累计：{cai_total}次）
+- 执行次数：近1年 {data.get('zhi_1', 0)}次，近2年 {data.get('zhi_2', 0)}次，近3年 {data.get('zhi_3', 0)}次（累计：{zhi_total}次）
+- 涉案金额：近1年 {data.get('s_an_1', 0)}万元，近2年 {data.get('s_an_2', 0)}万元，近3年 {data.get('s_an_3', 0)}万元（累计：{s_an_total}万元）
+- 立案次数：近1年 {data.get('li_an_1', 0)}次，近2年 {data.get('li_an_2', 0)}次，近3年 {data.get('li_an_3', 0)}次（累计：{li_an_total}次）
+
+【风险评分计算】
+- 裁判次数得分：{cai_score:.2f}分（权重25%）
+- 执行次数得分：{zhi_score:.2f}分（权重30%）
+- 涉案金额得分：{s_an_score:.2f}分（权重25%）
+- 立案次数得分：{li_an_score:.2f}分（权重20%）
+- 综合风险评分：{total_score:.2f}分（满分100分，分数越高风险越大）
 
 请按照以下结构进行专业分析：
 
 【一、综合风险评级】
-请给出明确的风险等级：低风险 / 中风险 / 高风险
+根据综合风险评分（{total_score:.2f}分），给出明确的风险等级：
+- 0-30分：低风险
+- 30-60分：中风险
+- 60-100分：高风险
 
 【二、风险因素分析】
-1. 诉讼风险分析
-2. 执行风险分析
-3. 资金风险分析
-4. 经营风险分析
+1. 诉讼风险分析（裁判次数和立案次数）
+2. 执行风险分析（被执行次数）
+3. 资金风险分析（涉案金额）
+4. 经营风险分析（结合企业年龄和注册资本）
 
 【三、关键风险点】
 列出3-5个最需要关注的风险点

@@ -14,9 +14,42 @@ class RiskAssessmentViewSet(viewsets.ModelViewSet):
     
     @action(detail=False, methods=['post'])
     def assess(self, request):
-        """执行风险评估"""
+        """
+        执行风险评估
+        支持两种方式：
+        1. 传入company_id（从Company表）
+        2. 传入rating_basis_id（从CompanyRatingBasis表）
+        """
         company_id = request.data.get('company_id')
-        company = get_object_or_404(Company, id=company_id)
+        rating_basis_id = request.data.get('rating_basis_id')
+        
+        if rating_basis_id:
+            # 从CompanyRatingBasis表获取企业信息
+            from apps.companies.models import CompanyRatingBasis
+            rating_basis = get_object_or_404(CompanyRatingBasis, id=rating_basis_id)
+            
+            # 查找或创建对应的Company记录
+            company = Company.objects.filter(credit_code=rating_basis.usc_code).first()
+            if not company:
+                company = Company.objects.filter(name=rating_basis.name).first()
+            
+            if not company:
+                # 创建临时Company记录用于评估
+                company = Company.objects.create(
+                    name=rating_basis.name,
+                    credit_code=rating_basis.usc_code or '',
+                    legal_person=rating_basis.f_ren or rating_basis.legal_rep or '',
+                    registered_capital=rating_basis.zhuce_money or rating_basis.reg_cap,
+                    establishment_date=rating_basis.est_date,
+                    status='在营' if rating_basis.ope_status == 1 else '注销' if rating_basis.ope_status == 2 else '在营',
+                )
+        elif company_id:
+            company = get_object_or_404(Company, id=company_id)
+        else:
+            return Response(
+                {'error': '请提供company_id或rating_basis_id'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
         
         service = RiskAssessmentService()
         assessment = service.assess_company(company, request.user)

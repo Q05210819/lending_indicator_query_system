@@ -10,84 +10,147 @@
 
       <el-descriptions :column="2" border>
         <el-descriptions-item label="企业名称">{{ company.name }}</el-descriptions-item>
-        <el-descriptions-item label="社会信用代码">{{ company.credit_code }}</el-descriptions-item>
-        <el-descriptions-item label="法人代表">{{ company.legal_person }}</el-descriptions-item>
-        <el-descriptions-item label="注册资本">{{ company.registered_capital }}万元</el-descriptions-item>
-        <el-descriptions-item label="成立日期">{{ company.establishment_date }}</el-descriptions-item>
-        <el-descriptions-item label="企业类型">{{ company.company_type }}</el-descriptions-item>
+        <el-descriptions-item label="社会信用代码">{{ company.usc_code }}</el-descriptions-item>
+        <el-descriptions-item label="法人代表">{{ company.f_ren || company.legal_rep }}</el-descriptions-item>
+        <el-descriptions-item label="注册资本">{{ company.zhuce_money || company.reg_cap }}万元</el-descriptions-item>
+        <el-descriptions-item label="成立日期">{{ company.est_date }}</el-descriptions-item>
+        <el-descriptions-item label="企业类型">{{ company.qiye_type }}</el-descriptions-item>
         <el-descriptions-item label="企业状态">
-          <el-tag :type="company.status === '在营' ? 'success' : 'danger'">
-            {{ company.status }}
+          <el-tag :type="company.ope_status === 1 ? 'success' : 'danger'">
+            {{ company.ope_status === 1 ? '在营' : company.ope_status === 2 ? '注销' : '未知' }}
           </el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="地址">
-          {{ company.province }} {{ company.city }} {{ company.district }} {{ company.address }}
+          {{ company.ope_address || company.reg_address }}
         </el-descriptions-item>
         <el-descriptions-item label="经营范围" :span="2">
-          {{ company.business_scope }}
+          {{ company.jing_fan || company.ope_scope }}
         </el-descriptions-item>
       </el-descriptions>
     </el-card>
 
-    <el-card style="margin-top: 20px;" v-if="company.risk_indicator">
+    <el-card style="margin-top: 20px;">
       <template #header>
-        <span>风险指标</span>
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span>风险指标</span>
+          <el-tag :type="riskColor" size="large">{{ riskLevel }}</el-tag>
+        </div>
       </template>
       <el-row :gutter="20">
-        <el-col :span="8">
+        <el-col :span="6">
           <div class="risk-item">
             <div class="risk-label">近1年立案次数</div>
-            <div class="risk-value">{{ company.risk_indicator.case_count_1y }}</div>
+            <div class="risk-value">{{ company.li_an_1 || 0 }}</div>
           </div>
         </el-col>
-        <el-col :span="8">
+        <el-col :span="6">
           <div class="risk-item">
             <div class="risk-label">近2年立案次数</div>
-            <div class="risk-value">{{ company.risk_indicator.case_count_2y }}</div>
+            <div class="risk-value">{{ company.li_an_2 || 0 }}</div>
           </div>
         </el-col>
-        <el-col :span="8">
+        <el-col :span="6">
           <div class="risk-item">
             <div class="risk-label">近3年立案次数</div>
-            <div class="risk-value">{{ company.risk_indicator.case_count_3y }}</div>
+            <div class="risk-value">{{ company.li_an_3 || 0 }}</div>
+          </div>
+        </el-col>
+        <el-col :span="6">
+          <div class="risk-item">
+            <div class="risk-label">风险评分</div>
+            <div class="risk-value" :style="{ color: riskScoreColor }">{{ riskScore }}</div>
           </div>
         </el-col>
       </el-row>
-    </el-card>
-
-    <el-card style="margin-top: 20px;">
-      <template #header>
-        <span>立案信息</span>
-      </template>
-      <el-table :data="cases" style="width: 100%">
-        <el-table-column prop="case_number" label="案号" width="180" />
-        <el-table-column prop="case_date" label="立案日期" width="120" />
-        <el-table-column prop="case_reason" label="案由" min-width="150" />
-        <el-table-column prop="court" label="法院" min-width="150" />
-        <el-table-column prop="role" label="涉案角色" width="100" />
-        <el-table-column prop="amount" label="涉案金额" width="120" />
-      </el-table>
+      
+      <el-divider />
+      
+      <el-row :gutter="20">
+        <el-col :span="6">
+          <div class="risk-item">
+            <div class="risk-label">近3年被执行次数</div>
+            <div class="risk-value">{{ company.zhi_3 || 0 }}</div>
+          </div>
+        </el-col>
+        <el-col :span="6">
+          <div class="risk-item">
+            <div class="risk-label">近3年被裁判次数</div>
+            <div class="risk-value">{{ company.cai_3 || 0 }}</div>
+          </div>
+        </el-col>
+        <el-col :span="6">
+          <div class="risk-item">
+            <div class="risk-label">近3年涉案金额</div>
+            <div class="risk-value">{{ company.s_an_3 || 0 }}万</div>
+          </div>
+        </el-col>
+        <el-col :span="6">
+          <div class="risk-item">
+            <div class="risk-label">近3年涉案数量</div>
+            <div class="risk-value">{{ company.s_an_3 || 0 }}</div>
+          </div>
+        </el-col>
+      </el-row>
     </el-card>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getCompanyDetail, getCompanyCases } from '@/api/company'
+import { getRatingBasisDetail } from '@/api/company'
 
 const route = useRoute()
 const router = useRouter()
 const loading = ref(false)
 const company = ref({})
-const cases = ref([])
+
+// 计算风险评分
+const riskScore = computed(() => {
+  const cai_total = (company.value.cai_1 || 0) + (company.value.cai_2 || 0) + (company.value.cai_3 || 0)
+  const zhi_total = (company.value.zhi_1 || 0) + (company.value.zhi_2 || 0) + (company.value.zhi_3 || 0)
+  const s_an_total = (company.value.s_an_1 || 0) + (company.value.s_an_2 || 0) + (company.value.s_an_3 || 0)
+  const li_an_total = (company.value.li_an_1 || 0) + (company.value.li_an_2 || 0) + (company.value.li_an_3 || 0)
+  
+  const cai_score = Math.min(cai_total * 5, 100)
+  const zhi_score = Math.min(zhi_total * 10, 100)
+  const s_an_score = Math.min(s_an_total / 10000, 100)
+  const li_an_score = Math.min(li_an_total * 5, 100)
+  
+  const total_score = cai_score * 0.25 + zhi_score * 0.3 + s_an_score * 0.25 + li_an_score * 0.2
+  
+  return total_score.toFixed(2)
+})
+
+// 计算风险等级
+const riskLevel = computed(() => {
+  const score = parseFloat(riskScore.value)
+  if (score < 30) return '低风险'
+  if (score < 60) return '中风险'
+  return '高风险'
+})
+
+// 风险等级颜色
+const riskColor = computed(() => {
+  const level = riskLevel.value
+  if (level === '低风险') return 'success'
+  if (level === '中风险') return 'warning'
+  return 'danger'
+})
+
+// 风险评分颜色
+const riskScoreColor = computed(() => {
+  const score = parseFloat(riskScore.value)
+  if (score < 30) return '#67C23A'
+  if (score < 60) return '#E6A23C'
+  return '#F56C6C'
+})
 
 const fetchData = async () => {
   loading.value = true
   try {
     const id = route.params.id
-    company.value = await getCompanyDetail(id)
-    cases.value = await getCompanyCases(id)
+    company.value = await getRatingBasisDetail(id)
   } finally {
     loading.value = false
   }
